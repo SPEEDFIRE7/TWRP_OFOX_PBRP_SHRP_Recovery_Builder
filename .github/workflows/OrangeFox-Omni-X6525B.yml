@@ -19,7 +19,7 @@ jobs:
       DEVICE_NAME: X6525B
       DEVICE_PATH: device/infinix/X6525B
       DEVICE_TREE_URL: https://github.com/SPEEDFIRE7/android_device_infinix_X6525B
-      DEVICE_TREE_BRANCH: master
+      DEVICE_TREE_BRANCH: main
 
     steps:
       - name: Checkout workflow repository
@@ -61,35 +61,17 @@ jobs:
           cd "${FOX_ROOT}/${DEVICE_PATH}"
           echo "Device tree commit: $(git rev-parse HEAD)"
           test -s AndroidProducts.mk
-          test -s omni_X6525B.mk
+          test -s twrp_X6525B.mk
           test -s BoardConfig.mk
-          test -s vendorsetup.sh
-          grep -q 'omni_X6525B.mk' AndroidProducts.mk
-          grep -q 'PRODUCT_NAME := omni_X6525B' omni_X6525B.mk
-          grep -q 'omni_X6525B-eng' vendorsetup.sh
-          grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
-
-          # OrangeFox 12.1's official sync script prepares the TWRP minimal
-          # manifest, not an OmniROM source tree. Adapt this copied device tree
-          # to the TWRP product namespace expected by that OrangeFox manifest.
-          test -s "${FOX_ROOT}/vendor/twrp/config/common.mk"
-          cp omni_X6525B.mk twrp_X6525B.mk
-          sed -i 's#vendor/omni/config/common.mk#vendor/twrp/config/common.mk#' twrp_X6525B.mk
-          sed -i 's/PRODUCT_NAME := omni_X6525B/PRODUCT_NAME := twrp_X6525B/' twrp_X6525B.mk
-          sed -i 's/twrp_X6525B-eng/fox_X6525B-eng/g' twrp_X6525B.mk
-          cat > AndroidProducts.mk <<'EOF'
-          PRODUCT_MAKEFILES := \\
-              $(LOCAL_DIR)/twrp_X6525B.mk
-
-          COMMON_LUNCH_CHOICES := \\
-              twrp_X6525B-eng
-          EOF
-          cat > vendorsetup.sh <<'EOF'
-          add_lunch_combo twrp_X6525B-eng
-          EOF
+          grep -q 'twrp_X6525B.mk' AndroidProducts.mk
           grep -q 'PRODUCT_NAME := twrp_X6525B' twrp_X6525B.mk
           grep -q 'vendor/twrp/config/common.mk' twrp_X6525B.mk
-          echo "Adapted X6525B product to OrangeFox's TWRP 12.1 manifest."
+          grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
+
+          # TWRP 12.1 registers products through COMMON_LUNCH_CHOICES.
+          # Remove legacy vendorsetup.sh because add_lunch_combo is obsolete.
+          rm -f vendorsetup.sh
+          echo 'Using the native X6525B TWRP product from the main branch.'
 
       - name: Configure and build OrangeFox with TWRP product
         shell: bash
@@ -106,7 +88,6 @@ jobs:
 
           test -s vendor/twrp/config/common.mk
           source build/envsetup.sh
-          source "${DEVICE_PATH}/vendorsetup.sh"
 
           lunch twrp_${DEVICE_NAME}-eng
           mka adbd bootimage
