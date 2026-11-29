@@ -1,6 +1,9 @@
 name: OrangeFox Omni - Infinix X6525B
 
 on:
+  push:
+    branches:
+      - omni-x6525b-ofrp-test
   workflow_dispatch:
 
 permissions:
