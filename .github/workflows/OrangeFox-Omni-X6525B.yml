@@ -1,4 +1,4 @@
-name: OrangeFox - Infinix X6525B (TWRP manifest)
+name: OrangeFox - Infinix X6525B (twrp-build)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       DEVICE_NAME: X6525B
       DEVICE_PATH: device/infinix/X6525B
       DEVICE_TREE_URL: https://github.com/SPEEDFIRE7/android_device_infinix_X6525B
-      DEVICE_TREE_BRANCH: main
+      DEVICE_TREE_BRANCH: twrp-build
 
     steps:
       - name: Checkout workflow repository
