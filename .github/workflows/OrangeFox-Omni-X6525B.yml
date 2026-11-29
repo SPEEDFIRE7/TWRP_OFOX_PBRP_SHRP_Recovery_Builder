@@ -90,14 +90,34 @@ jobs:
           test -s vendor/twrp/config/common.mk
           echo "TWRP common config found."
 
-          echo "=== ENVSETUP START ==="
+          echo "=== SOURCE ROOT DIAGNOSTICS ==="
+          echo "PWD=$(pwd -P)"
+          echo "FOX_ROOT=${FOX_ROOT}"
+          echo "TOP_LEVEL_ENTRIES:"
+          ls -la | head -60
+          for required in build/envsetup.sh build/make/core/envsetup.mk vendor/twrp/config/common.mk device/infinix/X6525B/AndroidProducts.mk; do
+            if [ -s "$required" ]; then
+              echo "FOUND: $required"
+            else
+              echo "::error::MISSING_OR_EMPTY: $required"
+            fi
+          done
+          echo "ANDROID_BUILD_TOP candidate: $(pwd -P)"
+          echo "=== ENVSETUP START (BASH TRACE ENABLED) ==="
           set +e
+          exec 9>"${GITHUB_WORKSPACE}/envsetup-trace.log"
+          export BASH_XTRACEFD=9
+          export PS4='+${BASH_SOURCE}:${LINENO}:${FUNCNAME[0]}: '
+          set -x
           source build/envsetup.sh
           ENVSETUP_RC=$?
-          set -e
+          set +x
+          exec 9>&-
+          unset BASH_XTRACEFD
           echo "ENVSETUP_RC=${ENVSETUP_RC}"
           if [ "${ENVSETUP_RC}" -ne 0 ]; then
-            echo "::error::build/envsetup.sh failed with exit code ${ENVSETUP_RC}"
+            echo "::error::build/envsetup.sh failed with exit code ${ENVSETUP_RC}; last trace lines follow"
+            tail -n 250 "${GITHUB_WORKSPACE}/envsetup-trace.log" || true
             exit "${ENVSETUP_RC}"
           fi
           echo "=== ENVSETUP OK ==="
