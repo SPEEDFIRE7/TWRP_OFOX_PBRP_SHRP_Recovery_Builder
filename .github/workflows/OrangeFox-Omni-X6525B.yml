@@ -1,0 +1,118 @@
+name: OrangeFox Omni - Infinix X6525B
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build OrangeFox Omni for X6525B
+    runs-on: namespace-profile-speed
+    timeout-minutes: 360
+    env:
+      FOX_ROOT: ${{ github.workspace }}/OrangeFox/fox_12.1
+      DEVICE_NAME: X6525B
+      DEVICE_PATH: device/infinix/X6525B
+      DEVICE_TREE_URL: https://github.com/SPEEDFIRE7/android_device_infinix_X6525B
+      DEVICE_TREE_BRANCH: master
+
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v6
+
+      - name: Configure swap
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -eo pipefail
+          sudo apt-get update
+          sudo apt-get install -y aria2 git
+          mkdir -p "${GITHUB_WORKSPACE}/OrangeFox"
+          cd "${GITHUB_WORKSPACE}/OrangeFox"
+          git clone https://gitlab.com/OrangeFox/misc/scripts.git
+          cd scripts
+          sudo bash setup/android_build_env.sh
+
+      - name: Sync OrangeFox 12.1 sources
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/OrangeFox"
+          cd "${GITHUB_WORKSPACE}/OrangeFox"
+          git clone https://gitlab.com/OrangeFox/sync.git -b master
+          cd sync
+          ./orangefox_sync.sh --branch 12.1 --path "${FOX_ROOT}"
+
+      - name: Add X6525B device tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${FOX_ROOT}/device/infinix"
+          git clone --depth=1 -b "${DEVICE_TREE_BRANCH}" "${DEVICE_TREE_URL}" "${FOX_ROOT}/${DEVICE_PATH}"
+          cd "${FOX_ROOT}/${DEVICE_PATH}"
+          echo "Device tree commit: $(git rev-parse HEAD)"
+          test -s AndroidProducts.mk
+          test -s omni_X6525B.mk
+          test -s BoardConfig.mk
+          test -s vendorsetup.sh
+          grep -q 'omni_X6525B.mk' AndroidProducts.mk
+          grep -q 'PRODUCT_NAME := omni_X6525B' omni_X6525B.mk
+          grep -q 'omni_X6525B-eng' vendorsetup.sh
+          grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
+          echo "X6525B Omni product files verified."
+
+      - name: Configure and build OrangeFox with Omni product
+        shell: bash
+        run: |
+          set -eo pipefail
+          set +u
+          cd "${FOX_ROOT}"
+
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export FOX_BUILD_DEVICE="${DEVICE_NAME}"
+          export LC_ALL=C
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+
+          if [ ! -f vendor/omni/config/common.mk ]; then
+            echo "::error::vendor/omni/config/common.mk is missing from the synced source. This source manifest does not provide the Omni product configuration required by this device tree."
+            exit 1
+          fi
+
+          source build/envsetup.sh
+          source "${DEVICE_PATH}/vendorsetup.sh"
+
+          lunch omni_${DEVICE_NAME}-eng
+          mka adbd bootimage
+
+      - name: Verify and stage boot image
+        if: always()
+        shell: bash
+        run: |
+          set -e
+          IMAGE="${FOX_ROOT}/out/target/product/${DEVICE_NAME}/boot.img"
+          if [ ! -s "$IMAGE" ]; then
+            echo "::error::boot.img was not generated."
+            if [ -d "${FOX_ROOT}/out/target/product/${DEVICE_NAME}" ]; then
+              find "${FOX_ROOT}/out/target/product/${DEVICE_NAME}" -maxdepth 2 -type f -printf '%p (%s bytes)\\n' | head -100
+            fi
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/output"
+          cp "$IMAGE" "${GITHUB_WORKSPACE}/output/OrangeFox-X6525B-Omni-boot.img"
+          sha256sum "${GITHUB_WORKSPACE}/output/OrangeFox-X6525B-Omni-boot.img"
+
+      - name: Upload X6525B OrangeFox image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-X6525B-Omni-boot
+          path: output/OrangeFox-X6525B-Omni-boot.img
+          if-no-files-found: error
+          retention-days: 14
