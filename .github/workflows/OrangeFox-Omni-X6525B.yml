@@ -103,16 +103,6 @@ jobs:
             fi
           done
           echo "ANDROID_BUILD_TOP candidate: $(pwd -P)"
-          # OrangeFox 12.1's orangefox_envsetup ends with a conditional
-          # -s test and truncation of this Android.mk. Seed it so that the
-          # final conditional succeeds and envsetup returns zero.
-          XSD_VTS_MK="frameworks/base/services/core/xsd/vts/Android.mk"
-          mkdir -p "$(dirname "$XSD_VTS_MK")"
-          if [ ! -s "$XSD_VTS_MK" ]; then
-            printf '%s\\n' '# OrangeFox envsetup compatibility placeholder' > "$XSD_VTS_MK"
-          fi
-          echo "Prepared OrangeFox envsetup marker: $XSD_VTS_MK"
-
           echo "=== ENVSETUP START (BASH TRACE ENABLED) ==="
           set +e
           exec 9>"${GITHUB_WORKSPACE}/envsetup-trace.log"
@@ -125,12 +115,29 @@ jobs:
           exec 9>&-
           unset BASH_XTRACEFD
           echo "ENVSETUP_RC=${ENVSETUP_RC}"
-          if [ "${ENVSETUP_RC}" -ne 0 ]; then
-            echo "::error::build/envsetup.sh failed with exit code ${ENVSETUP_RC}; last trace lines follow"
-            tail -n 250 "${GITHUB_WORKSPACE}/envsetup-trace.log" || true
-            exit "${ENVSETUP_RC}"
+          echo "=== VERIFY LOADED BUILD ENVIRONMENT ==="
+          echo "ANDROID_BUILD_TOP=${ANDROID_BUILD_TOP:-<unset>}"
+          GETTOP_RESULT="$(gettop 2>/dev/null || true)"
+          echo "GETTOP_RESULT=${GETTOP_RESULT}"
+          echo "LUNCH_FUNCTION_TYPE=$(type -t lunch 2>/dev/null || true)"
+          echo "GETTOP_FUNCTION_TYPE=$(type -t gettop 2>/dev/null || true)"
+
+          # OrangeFox 12.1's envsetup returns 1 because its final -s test
+          # observes this file after OrangeFox has truncated it. Do not seed
+          # it before sourcing: create the marker only after the environment
+          # has loaded, then verify the Android tree and required functions.
+          XSD_VTS_MK="frameworks/base/services/core/xsd/vts/Android.mk"
+          mkdir -p "$(dirname "$XSD_VTS_MK")"
+          if [ ! -s "$XSD_VTS_MK" ]; then
+            printf '%s\\n' '# OrangeFox envsetup compatibility marker' > "$XSD_VTS_MK"
           fi
-          echo "=== ENVSETUP OK ==="
+
+          if [ "${GETTOP_RESULT}" != "$(pwd -P)" ] || [ "${ANDROID_BUILD_TOP:-}" != "$(pwd -P)" ] || [ "$(type -t lunch 2>/dev/null || true)" != "function" ]; then
+            echo "::error::Build environment did not load correctly (envsetup rc=${ENVSETUP_RC})."
+            tail -n 250 "${GITHUB_WORKSPACE}/envsetup-trace.log" || true
+            exit 1
+          fi
+          echo "=== ENVSETUP READY (source rc=${ENVSETUP_RC}; environment verified) ==="
 
           echo "=== LUNCH START: twrp_${DEVICE_NAME}-eng ==="
           set +e
