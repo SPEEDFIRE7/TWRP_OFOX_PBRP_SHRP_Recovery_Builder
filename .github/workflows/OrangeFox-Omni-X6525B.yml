@@ -71,7 +71,7 @@ jobs:
           # TWRP 12.1 registers products through COMMON_LUNCH_CHOICES.
           # Remove legacy vendorsetup.sh because add_lunch_combo is obsolete.
           rm -f vendorsetup.sh
-          echo 'Using the native X6525B TWRP product from the main branch.'
+          echo 'Using the native X6525B TWRP product from the twrp-build branch.'
 
       - name: Configure and build OrangeFox with TWRP product
         shell: bash
@@ -86,10 +86,40 @@ jobs:
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
 
+          echo "=== CHECK TWRP CONFIG ==="
           test -s vendor/twrp/config/common.mk
-          source build/envsetup.sh
+          echo "TWRP common config found."
 
-          lunch twrp_${DEVICE_NAME}-eng
+          echo "=== ENVSETUP START ==="
+          set +e
+          source build/envsetup.sh
+          ENVSETUP_RC=$?
+          set -e
+          echo "ENVSETUP_RC=${ENVSETUP_RC}"
+          if [ "${ENVSETUP_RC}" -ne 0 ]; then
+            echo "::error::build/envsetup.sh failed with exit code ${ENVSETUP_RC}"
+            exit "${ENVSETUP_RC}"
+          fi
+          echo "=== ENVSETUP OK ==="
+
+          echo "=== LUNCH START: twrp_${DEVICE_NAME}-eng ==="
+          set +e
+          lunch "twrp_${DEVICE_NAME}-eng"
+          LUNCH_RC=$?
+          set -e
+          echo "LUNCH_RC=${LUNCH_RC}"
+          if [ "${LUNCH_RC}" -ne 0 ]; then
+            echo "::error::lunch twrp_${DEVICE_NAME}-eng failed with exit code ${LUNCH_RC}"
+            exit "${LUNCH_RC}"
+          fi
+          echo "=== LUNCH OK ==="
+
+          echo "=== SELECTED BUILD VARIABLES ==="
+          get_build_var TARGET_PRODUCT
+          get_build_var TARGET_DEVICE
+          get_build_var PLATFORM_VERSION
+
+          echo "=== BUILD START: mka adbd bootimage ==="
           mka adbd bootimage
 
       - name: Verify and stage boot image
