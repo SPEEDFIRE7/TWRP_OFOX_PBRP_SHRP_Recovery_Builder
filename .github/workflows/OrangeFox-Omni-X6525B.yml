@@ -1,0 +1,149 @@
+name: OrangeFox - Infinix X6525B (twrp-build)
+
+on:
+  push:
+    branches:
+      - omni-x6525b-ofrp-test
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build OrangeFox for X6525B
+    runs-on: namespace-profile-speed
+    timeout-minutes: 360
+    env:
+      FOX_ROOT: ${{ github.workspace }}/OrangeFox/fox_12.1
+      DEVICE_NAME: X6525B
+      DEVICE_PATH: device/infinix/X6525B
+      DEVICE_TREE_URL: https://github.com/SPEEDFIRE7/android_device_infinix_X6525B
+      DEVICE_TREE_BRANCH: twrp-build
+
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v6
+
+      - name: Configure swap
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -eo pipefail
+          sudo apt-get update
+          sudo apt-get install -y aria2 git
+          mkdir -p "${GITHUB_WORKSPACE}/OrangeFox"
+          cd "${GITHUB_WORKSPACE}/OrangeFox"
+          git clone https://gitlab.com/OrangeFox/misc/scripts.git
+          cd scripts
+          sudo bash setup/android_build_env.sh
+
+      - name: Sync OrangeFox 12.1 sources
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/OrangeFox"
+          cd "${GITHUB_WORKSPACE}/OrangeFox"
+          git clone https://gitlab.com/OrangeFox/sync.git -b master
+          cd sync
+          ./orangefox_sync.sh --branch 12.1 --path "${FOX_ROOT}"
+
+      - name: Add X6525B device tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${FOX_ROOT}/device/infinix"
+          git clone --depth=1 -b "${DEVICE_TREE_BRANCH}" "${DEVICE_TREE_URL}" "${FOX_ROOT}/${DEVICE_PATH}"
+          cd "${FOX_ROOT}/${DEVICE_PATH}"
+          echo "Device tree commit: $(git rev-parse HEAD)"
+          test -s AndroidProducts.mk
+          test -s twrp_X6525B.mk
+          test -s BoardConfig.mk
+          grep -q 'twrp_X6525B.mk' AndroidProducts.mk
+          grep -q 'PRODUCT_NAME := twrp_X6525B' twrp_X6525B.mk
+          grep -q 'vendor/twrp/config/common.mk' twrp_X6525B.mk
+          grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
+
+          # TWRP 12.1 registers products through COMMON_LUNCH_CHOICES.
+          # Remove legacy vendorsetup.sh because add_lunch_combo is obsolete.
+          rm -f vendorsetup.sh
+          echo 'Using the native X6525B TWRP product from the twrp-build branch.'
+
+      - name: Configure and build OrangeFox with TWRP product
+        shell: bash
+        run: |
+          set -eo pipefail
+          set +u
+          cd "${FOX_ROOT}"
+
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export FOX_BUILD_DEVICE="${DEVICE_NAME}"
+          export LC_ALL=C
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+
+          echo "=== CHECK TWRP CONFIG ==="
+          test -s vendor/twrp/config/common.mk
+          echo "TWRP common config found."
+
+          echo "=== ENVSETUP START ==="
+          set +e
+          source build/envsetup.sh
+          ENVSETUP_RC=$?
+          set -e
+          echo "ENVSETUP_RC=${ENVSETUP_RC}"
+          if [ "${ENVSETUP_RC}" -ne 0 ]; then
+            echo "::error::build/envsetup.sh failed with exit code ${ENVSETUP_RC}"
+            exit "${ENVSETUP_RC}"
+          fi
+          echo "=== ENVSETUP OK ==="
+
+          echo "=== LUNCH START: twrp_${DEVICE_NAME}-eng ==="
+          set +e
+          lunch "twrp_${DEVICE_NAME}-eng"
+          LUNCH_RC=$?
+          set -e
+          echo "LUNCH_RC=${LUNCH_RC}"
+          if [ "${LUNCH_RC}" -ne 0 ]; then
+            echo "::error::lunch twrp_${DEVICE_NAME}-eng failed with exit code ${LUNCH_RC}"
+            exit "${LUNCH_RC}"
+          fi
+          echo "=== LUNCH OK ==="
+
+          echo "=== SELECTED BUILD VARIABLES ==="
+          get_build_var TARGET_PRODUCT
+          get_build_var TARGET_DEVICE
+          get_build_var PLATFORM_VERSION
+
+          echo "=== BUILD START: mka adbd bootimage ==="
+          mka adbd bootimage
+
+      - name: Verify and stage boot image
+        if: always()
+        shell: bash
+        run: |
+          set -e
+          IMAGE="${FOX_ROOT}/out/target/product/${DEVICE_NAME}/boot.img"
+          if [ ! -s "$IMAGE" ]; then
+            echo "::error::boot.img was not generated."
+            if [ -d "${FOX_ROOT}/out/target/product/${DEVICE_NAME}" ]; then
+              find "${FOX_ROOT}/out/target/product/${DEVICE_NAME}" -maxdepth 2 -type f -printf '%p (%s bytes)\\n' | head -100
+            fi
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/output"
+          cp "$IMAGE" "${GITHUB_WORKSPACE}/output/OrangeFox-X6525B-Omni-boot.img"
+          sha256sum "${GITHUB_WORKSPACE}/output/OrangeFox-X6525B-Omni-boot.img"
+
+      - name: Upload X6525B OrangeFox image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-X6525B-Omni-boot
+          path: output/OrangeFox-X6525B-Omni-boot.img
+          if-no-files-found: error
+          retention-days: 14
