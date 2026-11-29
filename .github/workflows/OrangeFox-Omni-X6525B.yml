@@ -103,6 +103,16 @@ jobs:
             fi
           done
           echo "ANDROID_BUILD_TOP candidate: $(pwd -P)"
+          # OrangeFox 12.1's orangefox_envsetup ends with a conditional
+          # -s test and truncation of this Android.mk. Seed it so that the
+          # final conditional succeeds and envsetup returns zero.
+          XSD_VTS_MK="frameworks/base/services/core/xsd/vts/Android.mk"
+          mkdir -p "$(dirname "$XSD_VTS_MK")"
+          if [ ! -s "$XSD_VTS_MK" ]; then
+            printf '%s\\n' '# OrangeFox envsetup compatibility placeholder' > "$XSD_VTS_MK"
+          fi
+          echo "Prepared OrangeFox envsetup marker: $XSD_VTS_MK"
+
           echo "=== ENVSETUP START (BASH TRACE ENABLED) ==="
           set +e
           exec 9>"${GITHUB_WORKSPACE}/envsetup-trace.log"
