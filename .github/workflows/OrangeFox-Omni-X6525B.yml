@@ -65,7 +65,7 @@ jobs:
           test -s BoardConfig.mk
           grep -q 'twrp_X6525B.mk' AndroidProducts.mk
           grep -q 'PRODUCT_NAME := twrp_X6525B' twrp_X6525B.mk
-          grep -q 'vendor/fox/config/common.mk' twrp_X6525B.mk
+          grep -q 'vendor/twrp/config/common.mk' twrp_X6525B.mk
           grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
 
           # TWRP 12.1 registers products through COMMON_LUNCH_CHOICES.
@@ -87,7 +87,7 @@ jobs:
           export CCACHE_EXEC=/usr/bin/ccache
 
           echo "=== CHECK ORANGEFOX CONFIG ==="
-          test -s vendor/fox/config/common.mk
+          test -s vendor/twrp/config/common.mk
           echo "OrangeFox common config found."
 
           echo "=== SOURCE ROOT DIAGNOSTICS ==="
@@ -95,7 +95,7 @@ jobs:
           echo "FOX_ROOT=${FOX_ROOT}"
           echo "TOP_LEVEL_ENTRIES:"
           ls -la | head -60
-          for required in build/envsetup.sh build/make/core/envsetup.mk vendor/fox/config/common.mk device/infinix/X6525B/AndroidProducts.mk; do
+          for required in build/envsetup.sh build/make/core/envsetup.mk vendor/twrp/config/common.mk device/infinix/X6525B/AndroidProducts.mk; do
             if [ -s "$required" ]; then
               echo "FOUND: $required"
             else
