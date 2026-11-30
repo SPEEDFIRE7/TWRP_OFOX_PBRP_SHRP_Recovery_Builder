@@ -1,4 +1,4 @@
-name: OrangeFox - Infinix X6525B (twrp-build)
+name: OrangeFox - Infinix X6525B (twrpdtgen-generated)
 
 on:
   push:
@@ -73,7 +73,7 @@ jobs:
           rm -f vendorsetup.sh
           echo 'Using the X6525B device tree from branch twrpdtgen-generated.'
 
-      - name: Configure and build OrangeFox with TWRP product
+      - name: Configure and build OrangeFox for X6525B
         shell: bash
         run: |
           set -eo pipefail
@@ -86,7 +86,7 @@ jobs:
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
 
-          echo "=== CHECK TWRP CONFIG ==="
+          echo "=== CHECK ORANGEFOX CONFIG ==="
           test -s vendor/fox/config/common.mk
           echo "OrangeFox common config found."
 
@@ -95,7 +95,7 @@ jobs:
           echo "FOX_ROOT=${FOX_ROOT}"
           echo "TOP_LEVEL_ENTRIES:"
           ls -la | head -60
-          for required in build/envsetup.sh build/make/core/envsetup.mk vendor/twrp/config/common.mk device/infinix/X6525B/AndroidProducts.mk; do
+          for required in build/envsetup.sh build/make/core/envsetup.mk vendor/fox/config/common.mk device/infinix/X6525B/AndroidProducts.mk; do
             if [ -s "$required" ]; then
               echo "FOUND: $required"
             else
