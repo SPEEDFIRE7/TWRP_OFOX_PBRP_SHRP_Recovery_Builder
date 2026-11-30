@@ -19,7 +19,7 @@ jobs:
       DEVICE_NAME: X6525B
       DEVICE_PATH: device/infinix/X6525B
       DEVICE_TREE_URL: https://github.com/SPEEDFIRE7/android_device_infinix_X6525B
-      DEVICE_TREE_BRANCH: twrp-build
+      DEVICE_TREE_BRANCH: twrpdtgen-generated
 
     steps:
       - name: Checkout workflow repository
@@ -65,13 +65,13 @@ jobs:
           test -s BoardConfig.mk
           grep -q 'twrp_X6525B.mk' AndroidProducts.mk
           grep -q 'PRODUCT_NAME := twrp_X6525B' twrp_X6525B.mk
-          grep -q 'vendor/twrp/config/common.mk' twrp_X6525B.mk
+          grep -q 'vendor/fox/config/common.mk' twrp_X6525B.mk
           grep -q 'BOARD_USES_RECOVERY_AS_BOOT := true' BoardConfig.mk
 
           # TWRP 12.1 registers products through COMMON_LUNCH_CHOICES.
           # Remove legacy vendorsetup.sh because add_lunch_combo is obsolete.
           rm -f vendorsetup.sh
-          echo 'Using the native X6525B TWRP product from the twrp-build branch.'
+          echo 'Using the X6525B device tree from branch twrpdtgen-generated.'
 
       - name: Configure and build OrangeFox with TWRP product
         shell: bash
@@ -87,8 +87,8 @@ jobs:
           export CCACHE_EXEC=/usr/bin/ccache
 
           echo "=== CHECK TWRP CONFIG ==="
-          test -s vendor/twrp/config/common.mk
-          echo "TWRP common config found."
+          test -s vendor/fox/config/common.mk
+          echo "OrangeFox common config found."
 
           echo "=== SOURCE ROOT DIAGNOSTICS ==="
           echo "PWD=$(pwd -P)"
