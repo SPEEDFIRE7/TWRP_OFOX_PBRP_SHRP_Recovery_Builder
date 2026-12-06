@@ -233,14 +233,32 @@ jobs:
         echo "BUILD_OUTPUT_TARGET=${BUILD_OUTPUT_TARGET}" >> "$GITHUB_ENV"
         echo "IMAGE_OUTPUT_FILE=${IMAGE_OUTPUT_FILE}" >> "$GITHUB_ENV"
 
+        # Select the product actually declared by the downloaded device tree.
+        # X6525B's OFOX branch defines of_X6525B.mk, not twrp_X6525B.mk.
+        DEVICE_PRODUCT_FILE="${{ inputs.DEVICE_PATH }}/of_${{ inputs.DEVICE_NAME }}.mk"
+        TWRP_PRODUCT_FILE="${{ inputs.DEVICE_PATH }}/twrp_${{ inputs.DEVICE_NAME }}.mk"
+        if [ -s "$DEVICE_PRODUCT_FILE" ]; then
+          BUILD_PRODUCT="of_${{ inputs.DEVICE_NAME }}"
+        elif [ -s "$TWRP_PRODUCT_FILE" ]; then
+          BUILD_PRODUCT="twrp_${{ inputs.DEVICE_NAME }}"
+        else
+          echo "::error::No of_${{ inputs.DEVICE_NAME }}.mk or twrp_${{ inputs.DEVICE_NAME }}.mk found in ${{ inputs.DEVICE_PATH }}"
+          echo "Available product makefiles:"
+          find "${{ inputs.DEVICE_PATH }}" -maxdepth 1 -type f -name '*.mk' -printf '%f\\n' | sort
+          exit 1
+        fi
+
+        echo "Selected device product: ${BUILD_PRODUCT}"
+        echo "BUILD_PRODUCT=${BUILD_PRODUCT}" >> "$GITHUB_ENV"
+
         set +e
-        lunch "twrp_${{ inputs.DEVICE_NAME }}-eng"
+        lunch "${BUILD_PRODUCT}-eng"
         LUNCH_STATUS=$?
         set -e
         set +u
         echo "lunch exit status: ${LUNCH_STATUS}"
         if [ "$LUNCH_STATUS" -ne 0 ]; then
-          echo "::error::lunch failed for twrp_${{ inputs.DEVICE_NAME }}-eng"
+          echo "::error::lunch failed for ${BUILD_PRODUCT}-eng"
           exit "$LUNCH_STATUS"
         fi
 
