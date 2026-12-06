@@ -60,9 +60,6 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v6
               
-    - name: Clean-up
-      uses: rokibhasansagar/slimhub_actions@main
-
     - name: Swap Space
       uses: pierotofy/set-swap-space@master
       with:
@@ -240,7 +237,7 @@ jobs:
         set +u
         echo "lunch exit status: ${LUNCH_STATUS}"
         if [ "$LUNCH_STATUS" -ne 0 ]; then
-          echo "::error::lunch failed for twrp_${{ inputs.DEVICE_NAME }}-eng"
+          echo "::error::lunch failed for of_X6525B-eng"
           exit "$LUNCH_STATUS"
         fi
 
@@ -265,7 +262,6 @@ jobs:
         PY
         grep -nF 'rsync -a --exclude=sdcard --exclude=/root/vendor' "$MAKEFILE"
 
-        make clean
         mka adbd "${BUILD_OUTPUT_TARGET}image"
         popd
 
