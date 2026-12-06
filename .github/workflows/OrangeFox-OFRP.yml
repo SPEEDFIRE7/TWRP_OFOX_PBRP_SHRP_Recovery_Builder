@@ -30,10 +30,10 @@ on:
       BUILD_TARGET:
         description: 'Specify your Build Target' # The image suffix will be added later in build step.
         required: true
-        default: 'recovery'
+        default: 'boot'
         type: choice
         options:
-        - recovery
+        - boot
       LDCHECK:
         description: 'Use LDCHECK'
         required: false
