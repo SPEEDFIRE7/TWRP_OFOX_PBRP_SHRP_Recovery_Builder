@@ -234,7 +234,7 @@ jobs:
         echo "IMAGE_OUTPUT_FILE=${IMAGE_OUTPUT_FILE}" >> "$GITHUB_ENV"
 
         set +e
-        lunch "twrp_${{ inputs.DEVICE_NAME }}-eng"
+        lunch of_X6525B-eng
         LUNCH_STATUS=$?
         set -e
         set +u
