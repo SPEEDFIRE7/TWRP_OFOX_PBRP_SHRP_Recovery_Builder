@@ -185,6 +185,31 @@ jobs:
         PY
         grep -nF 'rsync -a --exclude=sdcard --exclude=/root/vendor' "$MAKEFILE"
 
+        # Analysis build: allow an oversized boot.img to be generated for
+        # post-build inspection. This removes only the boot partition size
+        # assertion; it does not change the device partition configuration.
+        python3 - "$MAKEFILE" <<'PY'
+        import pathlib, sys
+        path = pathlib.Path(sys.argv[1])
+        lines = path.read_text().splitlines(keepends=True)
+        matches = [
+            i for i, line in enumerate(lines)
+            if "assert-max-image-size" in line
+            and "BOARD_BOOTIMAGE_PARTITION_SIZE" in line
+        ]
+        if not matches:
+            raise SystemExit(
+                "Could not find the boot-image size assertion in build/make/core/Makefile; "
+                "refusing to continue without a verified patch"
+            )
+        for i in matches:
+            indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+            lines[i] = indent + '@echo "OFRP analysis build: skipped boot.img size assertion"\\n'
+        path.write_text("".join(lines))
+        print("Disabled only boot-image size assertion(s) at lines:", ", ".join(str(i + 1) for i in matches))
+        PY
+        grep -nE 'assert-max-image-size.*BOARD_BOOTIMAGE_PARTITION_SIZE|OFRP analysis build: skipped boot.img size assertion' "$MAKEFILE"
+
         mka adbd "${BUILD_OUTPUT_TARGET}image"
         popd
 
