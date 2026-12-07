@@ -204,7 +204,7 @@ jobs:
             )
         for i in matches:
             indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
-            lines[i] = indent + '@echo "OFRP analysis build: skipped boot.img size assertion"\\n'
+        lines[i] = indent + '@echo "OFRP analysis build: skipped boot.img size assertion"\n'
         path.write_text("".join(lines))
         print("Disabled only boot-image size assertion(s) at lines:", ", ".join(str(i + 1) for i in matches))
         PY
