@@ -185,22 +185,22 @@ jobs:
         PY
         grep -nF 'rsync -a --exclude=sdcard --exclude=/root/vendor' "$MAKEFILE"
 
-        # Analysis build: skip only the boot image size assertion.
-        # The device's real partition size remains unchanged.
-        python3 - "$MAKEFILE" <<'PY'
-        import pathlib, sys
+        # Analysis build: raise only the temporary build-time size limit.
+        # This changes the cloned workspace BoardConfig only; the device-tree
+        # repository and the actual device partition remain unchanged.
+        BOARD_CONFIG="${{ inputs.DEVICE_PATH }}/BoardConfig.mk"
+        python3 - "$BOARD_CONFIG" <<'PY'
+        import pathlib, re, sys
         path = pathlib.Path(sys.argv[1])
-        lines = path.read_text().splitlines(keepends=True)
-        matches = [i for i, line in enumerate(lines) if "assert-max-image-size" in line]
-        if not matches:
-            raise SystemExit("No assert-max-image-size invocation found in build/make/core/Makefile")
-        for i in matches:
-            indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
-            lines[i] = indent + '@echo "OFRP analysis build: skipped image-size assertion"\n'
-        path.write_text("".join(lines))
-        print("Replaced assertion line(s):", ", ".join(str(i + 1) for i in matches))
+        data = path.read_text()
+        pattern = r"(?m)^([ \\t]*BOARD_BOOTIMAGE_PARTITION_SIZE[ \\t]*:?=[ \\t]*)[0-9]+([ \\t]*(?:#.*)?)$"
+        updated, count = re.subn(pattern, r"\\g<1>67108864\\g<2>", data)
+        if count != 1:
+            raise SystemExit(f"Expected exactly one BOARD_BOOTIMAGE_PARTITION_SIZE assignment, found {count}; refusing to continue")
+        path.write_text(updated)
+        print("Temporary build-only boot image size limit: 67108864 bytes")
         PY
-        grep -nE 'assert-max-image-size|OFRP analysis build: skipped image-size assertion' "$MAKEFILE" || true
+        grep -n '^BOARD_BOOTIMAGE_PARTITION_SIZE' "$BOARD_CONFIG"
 
         mka adbd "${BUILD_OUTPUT_TARGET}image"
         popd
