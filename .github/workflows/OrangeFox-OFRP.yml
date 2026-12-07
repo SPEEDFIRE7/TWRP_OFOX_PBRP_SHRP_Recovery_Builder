@@ -193,8 +193,8 @@ jobs:
         import pathlib, re, sys
         path = pathlib.Path(sys.argv[1])
         data = path.read_text()
-        pattern = r"(?m)^([ \\t]*BOARD_BOOTIMAGE_PARTITION_SIZE[ \\t]*:?=[ \\t]*)[0-9]+([ \\t]*(?:#.*)?)$"
-        updated, count = re.subn(pattern, r"\\g<1>67108864\\g<2>", data)
+        pattern = r"(?m)^([ \t]*BOARD_BOOTIMAGE_PARTITION_SIZE[ \t]*:?=[ \t]*)[0-9]+([ \t]*(?:#.*)?)$"
+        updated, count = re.subn(pattern, r"\g<1>67108864\g<2>", data)
         if count != 1:
             raise SystemExit(f"Expected exactly one BOARD_BOOTIMAGE_PARTITION_SIZE assignment, found {count}; refusing to continue")
         path.write_text(updated)
