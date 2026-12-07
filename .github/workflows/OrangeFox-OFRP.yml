@@ -196,7 +196,7 @@ jobs:
             raise SystemExit("No assert-max-image-size invocation found in build/make/core/Makefile")
         for i in matches:
             indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
-            lines[i] = indent + '@echo "OFRP analysis build: skipped image-size assertion"\\n'
+            lines[i] = indent + '@echo "OFRP analysis build: skipped image-size assertion"\n'
         path.write_text("".join(lines))
         print("Replaced assertion line(s):", ", ".join(str(i + 1) for i in matches))
         PY
