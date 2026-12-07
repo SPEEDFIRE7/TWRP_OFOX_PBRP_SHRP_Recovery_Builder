@@ -188,6 +188,21 @@ jobs:
         mka adbd "${BUILD_OUTPUT_TARGET}image"
         popd
 
+    - name: Size report (runs only if the build fails)
+      if: failure()
+      shell: bash
+      run: |
+        OUT="${{ env.OUTPUT_DIR }}"
+        ROOT="$OUT/recovery/root"
+        echo "===== image sizes ====="
+        ls -l "$OUT/kernel" "$OUT/ramdisk-recovery.img" "$OUT/boot.img" 2>/dev/null || true
+        echo "===== top-level size of recovery root (KB) ====="
+        du -k --max-depth=2 "$ROOT" 2>/dev/null | sort -rn | head -40
+        echo "===== 60 biggest files in recovery root ====="
+        find "$ROOT" -type f -printf '%s %P\\n' 2>/dev/null | sort -rn | head -60
+        echo "===== OrangeFox extras (FFiles / twres / bin) ====="
+        du -k --max-depth=1 "$ROOT/FFiles" "$ROOT/twres" "$ROOT/system/bin" "$ROOT/system/lib64" "$ROOT/system/etc" 2>/dev/null | sort -rn | head -20
+
     - name: Set Build Date # Build date in UTC
       run: |
         echo "BUILD_DATE=$(TZ=UTC date +%Y%m%d)" >> $GITHUB_ENV
