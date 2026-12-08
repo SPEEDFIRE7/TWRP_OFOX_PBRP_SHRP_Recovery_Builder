@@ -28,7 +28,7 @@ on:
         required: true
         default: 'CPH2185'
       DEVICE_PATH:
-        description: 'Specify your Device Path (Check the DEVICE_PATH in BoardConfig.mk, case-sensitive)' # As is, just like your DEVICE_PATH in your BoardConfig.mk
+        description: 'Specify your Device Path (the DEVICE_PATH in BoardConfig.mk wins if it differs)' # As is, just like your DEVICE_PATH in your BoardConfig.mk
         required: true
         default: 'device/OPPO/CPH2185'
       LUNCH_TARGET:
@@ -108,6 +108,7 @@ jobs:
         TREE_REPO="$(trim "$TREE_REPO")"
         TREE_BRANCH="$(trim "$TREE_BRANCH")"
         TREE_ZIP="$(trim "$TREE_ZIP")"
+        TREE_PATH="$(trim "$TREE_PATH")"
         [ -n "$TREE_BRANCH" ] || TREE_BRANCH="master"
 
         cd "${{ env.ORANGEFOX_ROOT }}"
@@ -180,7 +181,35 @@ jobs:
           exit 1
         fi
 
-        cd "./${TREE_PATH}"
+        # Align the tree location with the DEVICE_PATH declared inside BoardConfig.mk
+        # (Linux paths are case-sensitive: device/oppo/X is not device/OPPO/X)
+        cd "${{ env.ORANGEFOX_ROOT }}"
+        DECLARED="$(grep -m1 -E '^[[:space:]]*DEVICE_PATH[[:space:]]*:?=' "./${TREE_PATH}/BoardConfig.mk" | sed -E 's/^[[:space:]]*DEVICE_PATH[[:space:]]*:?=[[:space:]]*//;s/[[:space:]]*(#.*)?$//' || true)"
+        FINAL_PATH="$TREE_PATH"
+        if [ -n "$DECLARED" ] && [[ "$DECLARED" != *'$'* ]] && [ "$DECLARED" != "$TREE_PATH" ]; then
+          echo "::warning::DEVICE_PATH input (${TREE_PATH}) differs from BoardConfig.mk (${DECLARED}); moving the tree to ${DECLARED}"
+          mkdir -p "$(dirname "./${DECLARED}")"
+          rm -rf "./${DECLARED}"
+          mv "./${TREE_PATH}" "./${DECLARED}"
+          FINAL_PATH="$DECLARED"
+        fi
+        echo "TREE_DIR=${FINAL_PATH}" >> "$GITHUB_ENV"
+        echo "Device tree location: ${FINAL_PATH}"
+
+        # Verify the recovery fstab referenced by BoardConfig.mk really exists
+        FSTAB_REF="$(grep -m1 -E '^[[:space:]]*TARGET_RECOVERY_FSTAB[[:space:]]*:?=' "./${FINAL_PATH}/BoardConfig.mk" | sed -E 's/^[[:space:]]*TARGET_RECOVERY_FSTAB[[:space:]]*:?=[[:space:]]*//;s/[[:space:]]*(#.*)?$//' || true)"
+        if [ -n "$FSTAB_REF" ]; then
+          FSTAB_FILE="${FSTAB_REF//\$(DEVICE_PATH)/${FINAL_PATH}}"
+          if [ ! -f "./${FSTAB_FILE}" ]; then
+            echo "::error::TARGET_RECOVERY_FSTAB file is missing: ${FSTAB_FILE}"
+            echo "Device tree contents (depth 4):"
+            find "./${FINAL_PATH}" -maxdepth 4 | sort | head -150
+            exit 1
+          fi
+          echo "recovery.fstab found: ${FSTAB_FILE}"
+        fi
+
+        cd "./${FINAL_PATH}"
         echo "Device tree files:"
         ls -la
         # OFRP-only safeguard: remove the legacy duplicate build-date property
@@ -222,10 +251,10 @@ jobs:
           exit 1
         fi
         # Ensure OrangeFox-specific maintainer/device settings are active (optional).
-        if [ -f "${{ inputs.DEVICE_PATH }}/vendorsetup.sh" ]; then
+        if [ -f "${{ env.TREE_DIR }}/vendorsetup.sh" ]; then
           echo "Sourcing vendorsetup.sh from the device tree"
           set +e
-          source "${{ inputs.DEVICE_PATH }}/vendorsetup.sh"
+          source "${{ env.TREE_DIR }}/vendorsetup.sh"
           set -e
           set +u
         else
@@ -234,7 +263,7 @@ jobs:
         # This device tree may declare BOARD_USES_RECOVERY_AS_BOOT=true.
         # In that configuration Android builds the recovery ramdisk into boot.img;
         # recoveryimage is not the correct image target.
-        if grep -Eq '^[[:space:]]*BOARD_USES_RECOVERY_AS_BOOT[[:space:]]*:?=[[:space:]]*true' "${{ inputs.DEVICE_PATH }}/BoardConfig.mk"; then
+        if grep -Eq '^[[:space:]]*BOARD_USES_RECOVERY_AS_BOOT[[:space:]]*:?=[[:space:]]*true' "${{ env.TREE_DIR }}/BoardConfig.mk"; then
           BUILD_OUTPUT_TARGET="boot"
           IMAGE_OUTPUT_FILE="boot.img"
           echo "Detected recovery-as-boot: building bootimage (boot.img)"
@@ -248,7 +277,7 @@ jobs:
         # Resolve the lunch target: explicit input, else auto-detect PRODUCT_NAME from the tree
         LUNCH_TARGET="${{ inputs.LUNCH_TARGET }}"
         if [ -z "$LUNCH_TARGET" ]; then
-          PRODUCT_NAMES="$(grep -hE '^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=' "${{ inputs.DEVICE_PATH }}"/*.mk | sed -E 's/^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=[[:space:]]*//;s/[[:space:]]*(#.*)?$//' || true)"
+          PRODUCT_NAMES="$(grep -hE '^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=' "${{ env.TREE_DIR }}"/*.mk | sed -E 's/^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=[[:space:]]*//;s/[[:space:]]*(#.*)?$//' || true)"
           echo "PRODUCT_NAME values found: ${PRODUCT_NAMES:-none}"
           PICKED="$(printf '%s\n' "$PRODUCT_NAMES" | grep -E '^(of|fox)_' | head -n1 || true)"
           [ -n "$PICKED" ] || PICKED="$(printf '%s\n' "$PRODUCT_NAMES" | sed -n '1p')"
@@ -292,7 +321,7 @@ jobs:
         # Analysis build: raise only the temporary build-time size limit.
         # This changes the cloned workspace BoardConfig only; the device-tree
         # repository and the actual device partition remain unchanged.
-        BOARD_CONFIG="${{ inputs.DEVICE_PATH }}/BoardConfig.mk"
+        BOARD_CONFIG="${{ env.TREE_DIR }}/BoardConfig.mk"
         python3 - "$BOARD_CONFIG" <<'PY'
         import pathlib, re, sys
         path = pathlib.Path(sys.argv[1])
@@ -342,7 +371,7 @@ jobs:
             echo "Output directory contents (including symlinks):"
             find "${{ env.OUTPUT_DIR }}" -maxdepth 4 \( -type f -o -type l \) -printf '%p (%s bytes)\\n' | head -200
             echo "Image-related build variables:"
-            grep -E '^(BOARD_USES_RECOVERY_AS_BOOT|TARGET_NO_RECOVERY|BOARD_BUILD_SYSTEM_ROOT_IMAGE|BOARD_BOOTIMAGE_PARTITION_SIZE|BOARD_RECOVERYIMAGE_PARTITION_SIZE)[[:space:]]*[:?+]?=' "${{ inputs.DEVICE_PATH }}/BoardConfig.mk" || true
+            grep -E '^(BOARD_USES_RECOVERY_AS_BOOT|TARGET_NO_RECOVERY|BOARD_BUILD_SYSTEM_ROOT_IMAGE|BOARD_BOOTIMAGE_PARTITION_SIZE|BOARD_RECOVERYIMAGE_PARTITION_SIZE)[[:space:]]*[:?+]?=' "${{ env.ORANGEFOX_ROOT }}/${{ env.TREE_DIR }}/BoardConfig.mk" || true
             exit 1
         fi
         if [ -f "$zip_file" ]; then
