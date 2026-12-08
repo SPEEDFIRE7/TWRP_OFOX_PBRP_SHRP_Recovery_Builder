@@ -38,6 +38,7 @@ on:
         type: choice
         options:
         - boot
+        - recovery
       LDCHECK:
         description: 'Use LDCHECK'
         required: false
