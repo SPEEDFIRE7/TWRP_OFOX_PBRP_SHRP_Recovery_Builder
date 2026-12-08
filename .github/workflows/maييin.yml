@@ -26,19 +26,23 @@ on:
       DEVICE_NAME:
         description: 'Specify your Device Codename' # As is, just like your PRODUCT_DEVICE in your device tree.
         required: true
-        default: 'X6525B'
+        default: 'CPH2185'
       DEVICE_PATH:
-        description: 'Specify your Device Path (Check the DEVICE_PATH in BoardConfig.mk)' # As is, just like your DEVICE_PATH in your BoardConfig.mk
+        description: 'Specify your Device Path (Check the DEVICE_PATH in BoardConfig.mk, case-sensitive)' # As is, just like your DEVICE_PATH in your BoardConfig.mk
         required: true
-        default: 'device/infinix/X6525B'
+        default: 'device/OPPO/CPH2185'
+      LUNCH_TARGET:
+        description: 'Lunch target (leave EMPTY to auto-detect from PRODUCT_NAME, e.g. twrp_CPH2185-eng)'
+        required: false
+        default: ''
       BUILD_TARGET:
         description: 'Specify your Build Target' # The image suffix will be added later in build step.
         required: true
-        default: 'boot'
+        default: 'recovery'
         type: choice
         options:
-        - boot
         - recovery
+        - boot
       LDCHECK:
         description: 'Use LDCHECK'
         required: false
@@ -177,6 +181,8 @@ jobs:
         fi
 
         cd "./${TREE_PATH}"
+        echo "Device tree files:"
+        ls -la
         # OFRP-only safeguard: remove the legacy duplicate build-date property
         # from this device tree before generating Android product properties.
         if grep -RIl --include='*.mk' 'ro.build.date.utc=1230768000' .; then
@@ -215,9 +221,17 @@ jobs:
           echo "::error::build/envsetup.sh did not define the lunch function"
           exit 1
         fi
-        # Ensure OrangeFox-specific maintainer/device settings are active.
-        source "${{ inputs.DEVICE_PATH }}/vendorsetup.sh"
-        # This device tree declares BOARD_USES_RECOVERY_AS_BOOT=true.
+        # Ensure OrangeFox-specific maintainer/device settings are active (optional).
+        if [ -f "${{ inputs.DEVICE_PATH }}/vendorsetup.sh" ]; then
+          echo "Sourcing vendorsetup.sh from the device tree"
+          set +e
+          source "${{ inputs.DEVICE_PATH }}/vendorsetup.sh"
+          set -e
+          set +u
+        else
+          echo "::warning::vendorsetup.sh not found in the device tree; continuing without OrangeFox-specific device settings"
+        fi
+        # This device tree may declare BOARD_USES_RECOVERY_AS_BOOT=true.
         # In that configuration Android builds the recovery ramdisk into boot.img;
         # recoveryimage is not the correct image target.
         if grep -Eq '^[[:space:]]*BOARD_USES_RECOVERY_AS_BOOT[[:space:]]*:?=[[:space:]]*true' "${{ inputs.DEVICE_PATH }}/BoardConfig.mk"; then
@@ -231,14 +245,28 @@ jobs:
         fi
         echo "BUILD_OUTPUT_TARGET=${BUILD_OUTPUT_TARGET}" >> "$GITHUB_ENV"
         echo "IMAGE_OUTPUT_FILE=${IMAGE_OUTPUT_FILE}" >> "$GITHUB_ENV"
+        # Resolve the lunch target: explicit input, else auto-detect PRODUCT_NAME from the tree
+        LUNCH_TARGET="${{ inputs.LUNCH_TARGET }}"
+        if [ -z "$LUNCH_TARGET" ]; then
+          PRODUCT_NAMES="$(grep -hE '^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=' "${{ inputs.DEVICE_PATH }}"/*.mk | sed -E 's/^[[:space:]]*PRODUCT_NAME[[:space:]]*:?=[[:space:]]*//;s/[[:space:]]*(#.*)?$//' || true)"
+          echo "PRODUCT_NAME values found: ${PRODUCT_NAMES:-none}"
+          PICKED="$(printf '%s\n' "$PRODUCT_NAMES" | grep -E '^(of|fox)_' | head -n1 || true)"
+          [ -n "$PICKED" ] || PICKED="$(printf '%s\n' "$PRODUCT_NAMES" | sed -n '1p')"
+          if [ -z "$PICKED" ]; then
+            echo "::error::Could not detect PRODUCT_NAME in the device tree; set LUNCH_TARGET manually"
+            exit 1
+          fi
+          LUNCH_TARGET="${PICKED}-eng"
+        fi
+        echo "Lunch target: ${LUNCH_TARGET}"
         set +e
-        lunch of_${{ inputs.DEVICE_NAME }}-eng
+        lunch "${LUNCH_TARGET}"
         LUNCH_STATUS=$?
         set -e
         set +u
         echo "lunch exit status: ${LUNCH_STATUS}"
         if [ "$LUNCH_STATUS" -ne 0 ]; then
-          echo "::error::lunch failed for of_${{ inputs.DEVICE_NAME }}-eng"
+          echo "::error::lunch failed for ${LUNCH_TARGET}"
           exit "$LUNCH_STATUS"
         fi
         # OFRP-only fix: the generic rootfs contains /vendor as a symlink to
@@ -286,7 +314,7 @@ jobs:
         OUT="${{ env.OUTPUT_DIR }}"
         ROOT="$OUT/recovery/root"
         echo "===== image sizes ====="
-        ls -l "$OUT/kernel" "$OUT/ramdisk-recovery.img" "$OUT/boot.img" 2>/dev/null || true
+        ls -l "$OUT/kernel" "$OUT/ramdisk-recovery.img" "$OUT/boot.img" "$OUT/recovery.img" 2>/dev/null || true
         echo "===== top-level size of recovery root (KB) ====="
         du -k --max-depth=2 "$ROOT" 2>/dev/null | sort -rn | head -40
         echo "===== 60 biggest files in recovery root ====="
