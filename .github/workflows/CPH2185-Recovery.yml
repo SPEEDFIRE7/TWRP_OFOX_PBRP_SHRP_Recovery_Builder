@@ -97,7 +97,11 @@ jobs:
             PBRP) product=twrp_CPH2185 ;;
           esac
           lunch "${product}-eng"
-          mka recoveryimage -j"$(nproc)"
+          if [[ "$RECOVERY" == PBRP ]]; then
+            mka pbrp -j"$(nproc)"
+          else
+            mka recoveryimage -j"$(nproc)"
+          fi
       - name: Collect output
         if: steps.select.outputs.enabled == 'true'
         shell: bash
