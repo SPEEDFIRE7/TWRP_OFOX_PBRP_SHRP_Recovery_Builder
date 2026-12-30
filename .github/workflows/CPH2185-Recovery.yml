@@ -38,6 +38,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git curl python3 aria2 unzip zip ccache gperf build-essential bc bison flex libssl-dev libxml2-utils xsltproc zlib1g-dev libncurses-dev liblz4-tool lzop rsync libgl1-mesa-dev lib32z1-dev gcc-multilib g++-multilib
+          sudo apt-get install -y openjdk-8-jdk pngcrush squashfs-tools imagemagick lib32readline-dev lib32ncurses-dev libgflags-dev
           mkdir -p "$HOME/bin"
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
           chmod +x "$HOME/bin/repo"
@@ -64,6 +65,12 @@ jobs:
               repo init --depth=1 -u https://github.com/mlm-games/manifest_pb.git -b android-12.1 ;;
           esac
           if [[ "$RECOVERY" != OrangeFox ]]; then repo sync -j"$(nproc)" --force-sync; fi
+          if [[ "$RECOVERY" == PBRP ]]; then
+            mkdir -p external/noto-fonts/other
+            cd external/noto-fonts/other
+            curl -fL https://github.com/cd-Crypton/custom-recovery-extras/raw/main/missing-font.zip -o missing-font.zip
+            unzip -o missing-font.zip
+          fi
       - name: Clone device tree
         if: steps.select.outputs.enabled == 'true'
         shell: bash
@@ -92,7 +99,6 @@ jobs:
             OrangeFox)
               if [[ -f "$DEVICE_PATH/vendorsetup.sh" ]]; then source "$DEVICE_PATH/vendorsetup.sh"; fi
               product=twrp_CPH2185
-              if [[ -f "$DEVICE_PATH/omni_CPH2185.mk" ]]; then product=omni_CPH2185; fi
               ;;
             PBRP) product=twrp_CPH2185 ;;
           esac
@@ -109,9 +115,13 @@ jobs:
           set -e
           out="$GITHUB_WORKSPACE/android/out/target/product/$DEVICE"
           mkdir -p "$GITHUB_WORKSPACE/release"
-          test -f "$out/recovery.img"
+          if [[ ! -f "$out/recovery.img" ]]; then
+            echo "::error::Expected recovery.img not found"
+            ls -lah "$out"
+            exit 1
+          fi
           cp "$out/recovery.img" "$GITHUB_WORKSPACE/release/${RECOVERY}-CPH2185.img"
-          find "$out" -maxdepth 1 -type f -name '*.zip' -exec cp -t "$GITHUB_WORKSPACE/release" {} +
+          find "$out" -maxdepth 1 -type f \( -name '*installer*.zip' -o -name 'OrangeFox*.zip' -o -name 'PBRP*.zip' -o -name 'ramdisk-recovery.*' -o -name 'vbmeta*.img' \) -exec cp -t "$GITHUB_WORKSPACE/release" {} +
       - name: Publish new release
         if: steps.select.outputs.enabled == 'true'
         uses: softprops/action-gh-release@v2
