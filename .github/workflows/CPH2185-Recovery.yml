@@ -1,0 +1,123 @@
+name: CPH2185 Recovery Builder
+on:
+  workflow_dispatch:
+    inputs:
+      recovery:
+        description: Recovery to build
+        required: true
+        type: choice
+        options:
+          - TWRP
+          - OrangeFox
+          - PBRP
+          - All
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        recovery: [TWRP, OrangeFox, PBRP]
+    if: github.event.repository.owner.id == github.event.sender.id
+    runs-on: namespace-profile-speed
+    env:
+      RECOVERY: ${{ matrix.recovery }}
+      TREE: https://github.com/SPEEDFIRE7/android_device_recoveries_CPH2185.git
+      DEVICE: CPH2185
+      DEVICE_PATH: device/oppo/CPH2185
+    steps:
+      - name: Select recovery
+        id: select
+        run: |
+          if [[ "${{ inputs.recovery }}" == All || "${{ inputs.recovery }}" == "$RECOVERY" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Prepare build environment
+        if: steps.select.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl python3 aria2 unzip zip ccache gperf build-essential bc bison flex libssl-dev libxml2-utils xsltproc zlib1g-dev libncurses-dev liblz4-tool lzop rsync libgl1-mesa-dev lib32z1-dev gcc-multilib g++-multilib
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "${{ github.actor }}"
+          git config --global user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+      - name: Sync recovery sources
+        if: steps.select.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/android"
+          cd "$GITHUB_WORKSPACE/android"
+          case "$RECOVERY" in
+            TWRP) repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1 ;;
+            OrangeFox)
+              git clone https://gitlab.com/OrangeFox/misc/scripts.git "$RUNNER_TEMP/fox-scripts"
+              sudo bash "$RUNNER_TEMP/fox-scripts/setup/android_build_env.sh"
+              git clone https://gitlab.com/OrangeFox/sync.git -b master "$RUNNER_TEMP/fox-sync"
+              cd "$RUNNER_TEMP/fox-sync"
+              ./orangefox_sync.sh --branch 12.1 --path "$GITHUB_WORKSPACE/android"
+              ;;
+            PBRP)
+              repo init --depth=1 -u https://github.com/mlm-games/manifest_pb.git -b android-12.1 ;;
+          esac
+          if [[ "$RECOVERY" != OrangeFox ]]; then repo sync -j"$(nproc)" --force-sync; fi
+      - name: Clone device tree
+        if: steps.select.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/android"
+          case "$RECOVERY" in
+            TWRP) branch=twrp_12.1 ;;
+            OrangeFox) branch=ofox_12.1 ;;
+            PBRP) branch=pbrp_12.1 ;;
+          esac
+          mkdir -p "$(dirname "$DEVICE_PATH")"
+          git clone --depth=1 -b "$branch" "$TREE" "$DEVICE_PATH"
+          echo "TREE_BRANCH=$branch" >> "$GITHUB_ENV"
+          echo "TREE_COMMIT=$(git -C "$DEVICE_PATH" rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Build recovery
+        if: steps.select.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -eo pipefail
+          cd "$GITHUB_WORKSPACE/android"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          case "$RECOVERY" in
+            TWRP) product=twrp_CPH2185 ;;
+            OrangeFox)
+              if [[ -f "$DEVICE_PATH/vendorsetup.sh" ]]; then source "$DEVICE_PATH/vendorsetup.sh"; fi
+              product=twrp_CPH2185
+              if [[ -f "$DEVICE_PATH/omni_CPH2185.mk" ]]; then product=omni_CPH2185; fi
+              ;;
+            PBRP) product=twrp_CPH2185 ;;
+          esac
+          lunch "${product}-eng"
+          mka recoveryimage -j"$(nproc)"
+      - name: Collect output
+        if: steps.select.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -e
+          out="$GITHUB_WORKSPACE/android/out/target/product/$DEVICE"
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          test -f "$out/recovery.img"
+          cp "$out/recovery.img" "$GITHUB_WORKSPACE/release/${RECOVERY}-CPH2185.img"
+          find "$out" -maxdepth 1 -type f -name '*.zip' -exec cp -t "$GITHUB_WORKSPACE/release" {} +
+      - name: Publish new release
+        if: steps.select.outputs.enabled == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cph2185-${{ matrix.recovery }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ matrix.recovery }} 12.1 - CPH2185
+          prerelease: true
+          files: release/*
+          fail_on_unmatched_files: true
+          body: |
+            Device: OPPO A15 / CPH2185
+            Tree: ${{ env.TREE }}/tree/${{ env.TREE_BRANCH }}
+            Commit: ${{ env.TREE_COMMIT }}
