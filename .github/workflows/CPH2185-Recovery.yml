@@ -93,6 +93,11 @@ jobs:
           set -eo pipefail
           cd "$GITHUB_WORKSPACE/android"
           export ALLOW_MISSING_DEPENDENCIES=true
+          if [[ "$RECOVERY" == OrangeFox ]]; then
+            grep -RIl --include='*.mk' 'ro.build.date.utc=1230768000' "$DEVICE_PATH" | while IFS= read -r file; do
+              sed -i '/ro\.build\.date\.utc[[:space:]]*=[[:space:]]*1230768000/d' "$file"
+            done
+          fi
           source build/envsetup.sh
           case "$RECOVERY" in
             TWRP) product=twrp_CPH2185 ;;
@@ -105,6 +110,8 @@ jobs:
           lunch "${product}-eng"
           if [[ "$RECOVERY" == PBRP ]]; then
             mka pbrp -j"$(nproc)"
+          elif [[ "$RECOVERY" == OrangeFox ]]; then
+            mka adbd recoveryimage -j"$(nproc)"
           else
             mka recoveryimage -j"$(nproc)"
           fi
