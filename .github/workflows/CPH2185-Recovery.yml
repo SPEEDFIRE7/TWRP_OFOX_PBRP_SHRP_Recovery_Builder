@@ -102,9 +102,9 @@ jobs:
           import re
           board = Path("device/oppo/CPH2185/BoardConfig.mk")
           lines = board.read_text().splitlines()
-          lines = [line for line in lines if not re.match(r'^\\s*PB_TORCH_PATH\\s*:=', line)]
+          lines = [line for line in lines if not re.match(r'^\s*PB_TORCH_PATH\s*:=', line)]
           lines.append('PB_TORCH_PATH := "/tmp/of_flashlight"')
-          board.write_text("\\n".join(lines) + "\\n")
+          board.write_text("\n".join(lines) + "\n")
           print("Applied quoted PB_TORCH_PATH override")
           PYFIX
           fi
