@@ -7,7 +7,6 @@ on:
         required: true
         type: choice
         options:
-          - TWRP
           - OrangeFox
           - PBRP
           - All
@@ -18,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        recovery: [TWRP, OrangeFox, PBRP]
+        recovery: [OrangeFox, PBRP]
     if: github.event.repository.owner.id == github.event.sender.id
     runs-on: namespace-profile-speed
     env:
@@ -53,7 +52,6 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/android"
           cd "$GITHUB_WORKSPACE/android"
           case "$RECOVERY" in
-            TWRP) repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-12.1 ;;
             OrangeFox)
               git clone https://gitlab.com/OrangeFox/misc/scripts.git "$RUNNER_TEMP/fox-scripts"
               sudo bash "$RUNNER_TEMP/fox-scripts/setup/android_build_env.sh"
@@ -78,7 +76,6 @@ jobs:
           set -e
           cd "$GITHUB_WORKSPACE/android"
           case "$RECOVERY" in
-            TWRP) branch=twrp_12.1 ;;
             OrangeFox) branch=ofox_12.1 ;;
             PBRP) branch=pbrp_12.1 ;;
           esac
@@ -99,33 +96,20 @@ jobs:
             done < <(grep -RIl --include='*.mk' 'ro.build.date.utc=1230768000' "$DEVICE_PATH" || true)
           fi
           if [[ "$RECOVERY" == PBRP ]]; then
-            # Quote only the malformed PBRP torch path macro.
+            # Make PB_TORCH_PATH a valid C string literal in compiler flags.
             python3 - <<'PYFIX'
           from pathlib import Path
           import re
-          root = Path("bootable/recovery")
-          pattern = re.compile(r'(^[ \t]*#[ \t]*define[ \t]+PB_TORCH_PATH[ \t]+)(/tmp/of_flashlight)(?=[ \t]*(?:\r?$|//))', re.M)
-          for p in root.rglob("*"):
-              if p.is_file() and p.suffix in (".h", ".hpp", ".cpp", ".c", ".cc"):
-                  try:
-                      original = p.read_text()
-                  except (UnicodeDecodeError, OSError):
-                      continue
-                  updated, count = pattern.subn(r'\1"\2"', original)
-                  if count:
-                      p.write_text(updated)
-                      print("Quoted PB_TORCH_PATH in", p)
+          board = Path("device/oppo/CPH2185/BoardConfig.mk")
+          lines = board.read_text().splitlines()
+          lines = [line for line in lines if not re.match(r'^\\s*PB_TORCH_PATH\\s*:=', line)]
+          lines.append('PB_TORCH_PATH := "/tmp/of_flashlight"')
+          board.write_text("\\n".join(lines) + "\\n")
+          print("Applied quoted PB_TORCH_PATH override")
           PYFIX
           fi
           source build/envsetup.sh
-          case "$RECOVERY" in
-            TWRP) product=twrp_CPH2185 ;;
-            OrangeFox)
-              if [[ -f "$DEVICE_PATH/vendorsetup.sh" ]]; then source "$DEVICE_PATH/vendorsetup.sh" "$DEVICE"; fi
-              product=twrp_CPH2185
-              ;;
-            PBRP) product=twrp_CPH2185 ;;
-          esac
+          product=twrp_CPH2185
           lunch "${product}-eng"
           if [[ "$RECOVERY" == PBRP ]]; then
             mka pbrp -j"$(nproc)"
