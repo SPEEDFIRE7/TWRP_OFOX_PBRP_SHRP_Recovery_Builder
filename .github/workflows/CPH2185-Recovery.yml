@@ -94,15 +94,34 @@ jobs:
           cd "$GITHUB_WORKSPACE/android"
           export ALLOW_MISSING_DEPENDENCIES=true
           if [[ "$RECOVERY" == OrangeFox ]]; then
-            grep -RIl --include='*.mk' 'ro.build.date.utc=1230768000' "$DEVICE_PATH" | while IFS= read -r file; do
+            while IFS= read -r file; do
               sed -i '/ro\.build\.date\.utc[[:space:]]*=[[:space:]]*1230768000/d' "$file"
-            done
+            done < <(grep -RIl --include='*.mk' 'ro.build.date.utc=1230768000' "$DEVICE_PATH" || true)
+          fi
+          if [[ "$RECOVERY" == PBRP ]]; then
+            # Quote only the malformed PBRP torch path macro.
+            python3 - <<'PYFIX'
+          from pathlib import Path
+          import re
+          root = Path("bootable/recovery")
+          pattern = re.compile(r'(^[ \t]*#[ \t]*define[ \t]+PB_TORCH_PATH[ \t]+)(/tmp/of_flashlight)(?=[ \t]*(?:\r?$|//))', re.M)
+          for p in root.rglob("*"):
+              if p.is_file() and p.suffix in (".h", ".hpp", ".cpp", ".c", ".cc"):
+                  try:
+                      original = p.read_text()
+                  except (UnicodeDecodeError, OSError):
+                      continue
+                  updated, count = pattern.subn(r'\1"\2"', original)
+                  if count:
+                      p.write_text(updated)
+                      print("Quoted PB_TORCH_PATH in", p)
+          PYFIX
           fi
           source build/envsetup.sh
           case "$RECOVERY" in
             TWRP) product=twrp_CPH2185 ;;
             OrangeFox)
-              if [[ -f "$DEVICE_PATH/vendorsetup.sh" ]]; then source "$DEVICE_PATH/vendorsetup.sh"; fi
+              if [[ -f "$DEVICE_PATH/vendorsetup.sh" ]]; then source "$DEVICE_PATH/vendorsetup.sh" "$DEVICE"; fi
               product=twrp_CPH2185
               ;;
             PBRP) product=twrp_CPH2185 ;;
